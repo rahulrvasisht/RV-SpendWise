@@ -16,9 +16,8 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   X,
+  Menu,
   Trash2,
-  CalendarDays,
-  Tag,
   RotateCcw,
 } from "lucide-react";
 
@@ -113,11 +112,12 @@ function getMonthLabel(month: string) {
 
 function getTodayDate() {
   const today = new Date();
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, "0");
-  const day = String(today.getDate()).padStart(2, "0");
 
-  return `${year}-${month}-${day}`;
+  return [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, "0"),
+    String(today.getDate()).padStart(2, "0"),
+  ].join("-");
 }
 
 function getErrorMessage(error: unknown): string {
@@ -132,9 +132,7 @@ function getErrorMessage(error: unknown): string {
       .filter((value) => typeof value === "string" && value.trim().length > 0)
       .map(String);
 
-    if (parts.length > 0) {
-      return parts.join(" | ");
-    }
+    if (parts.length > 0) return parts.join(" | ");
 
     try {
       return JSON.stringify(error);
@@ -148,7 +146,12 @@ function getErrorMessage(error: unknown): string {
 
 // ---------------- SIDEBAR ----------------
 
-function Sidebar() {
+type SidebarProps = {
+  mobileOpen: boolean;
+  onMobileClose: () => void;
+};
+
+function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
   const navigation = [
     { label: "Dashboard", href: "/", icon: LayoutDashboard },
     { label: "Transactions", href: "/transactions", icon: ArrowLeftRight },
@@ -157,8 +160,8 @@ function Sidebar() {
     { label: "Savings Goals", href: "/savings", icon: Target },
   ];
 
-  return (
-    <aside className="hidden min-h-screen w-64 shrink-0 border-r border-white/10 bg-[#10111b] p-6 lg:flex lg:flex-col">
+  const SidebarContent = () => (
+    <>
       <div className="mb-12 flex flex-col items-center gap-3">
         <Image
           src="/rvws-logo.png"
@@ -187,7 +190,9 @@ function Sidebar() {
             <a
               key={item.label}
               href={item.href}
-              className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm ${
+              onClick={onMobileClose}
+              aria-current={index === 0 ? "page" : undefined}
+              className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm transition ${
                 index === 0
                   ? "bg-violet-600 text-white"
                   : "text-gray-400 hover:bg-white/5 hover:text-white"
@@ -206,7 +211,46 @@ function Sidebar() {
           Settings
         </div>
       </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      {/* Desktop sidebar */}
+      <aside className="hidden min-h-screen w-64 shrink-0 flex-col border-r border-white/10 bg-[#10111b] p-6 lg:flex">
+        <SidebarContent />
+      </aside>
+
+      {/* Mobile sidebar overlay */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-[100] lg:hidden">
+          <button
+            type="button"
+            aria-label="Close navigation backdrop"
+            onClick={onMobileClose}
+            className="absolute inset-0 h-full w-full bg-black/70"
+          />
+
+          <aside
+            id="mobile-navigation"
+            className="absolute inset-y-0 left-0 flex w-[min(20rem,85vw)] flex-col overflow-y-auto border-r border-white/10 bg-[#10111b] p-6 shadow-2xl"
+          >
+            <div className="mb-6 flex justify-end">
+              <button
+                type="button"
+                onClick={onMobileClose}
+                aria-label="Close menu"
+                className="rounded-lg p-2 text-gray-400 hover:bg-white/10 hover:text-white"
+              >
+                <X size={22} />
+              </button>
+            </div>
+
+            <SidebarContent />
+          </aside>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -224,7 +268,8 @@ function SummaryCard({
   return (
     <div className="rounded-2xl border border-white/10 bg-[#171824] p-5">
       <p className="text-sm text-gray-400">{title}</p>
-      <h2 className="mt-3 text-2xl font-bold">{amount}</h2>
+
+      <h2 className="mt-3 break-words text-2xl font-bold">{amount}</h2>
 
       <div className="mt-3 flex items-center gap-2 text-xs">
         {positive ? (
@@ -249,6 +294,7 @@ function DashboardChart({
   return (
     <div className="rounded-2xl border border-white/10 bg-[#171824] p-5">
       <h3 className="font-semibold">Financial Overview</h3>
+
       <p className="mt-1 text-xs text-gray-500">Income vs Expenses</p>
 
       <div className="mt-6 h-64 w-full">
@@ -284,6 +330,7 @@ function DashboardChart({
                 stroke="#71717a"
                 tickLine={false}
                 axisLine={false}
+                tick={{ fontSize: 11 }}
               />
 
               <YAxis
@@ -364,8 +411,9 @@ export default function Home() {
   // Reset
   const [isResetting, setIsResetting] = useState(false);
 
-  // Set the current date after the component mounts in the browser.
-  // This avoids calling new Date() during Next.js prerendering.
+  // Mobile navigation
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
   useEffect(() => {
     setDate(getTodayDate());
   }, []);
@@ -392,7 +440,6 @@ export default function Home() {
           return;
         }
 
-        // Create predefined labels if they do not exist.
         const { error: seedError } = await supabase.from("labels").upsert(
           defaultLabels.map((label) => ({
             user_id: user.id,
@@ -409,7 +456,6 @@ export default function Home() {
           throw new Error(`Labels setup failed: ${getErrorMessage(seedError)}`);
         }
 
-        // Load labels.
         const { data: labelData, error: labelError } = await supabase
           .from("labels")
           .select("id, name, color")
@@ -427,7 +473,6 @@ export default function Home() {
           color: item.color,
         }));
 
-        // Load expenses.
         const { data: expenseData, error: expenseError } = await supabase
           .from("expenses")
           .select("id, description, amount, category, expense_date")
@@ -439,7 +484,6 @@ export default function Home() {
           );
         }
 
-        // Load income.
         const { data: incomeData, error: incomeError } = await supabase
           .from("incomes")
           .select("id, description, amount, category, income_date")
@@ -451,7 +495,6 @@ export default function Home() {
           );
         }
 
-        // Load transaction-label relationships.
         const { data: linkData, error: linkError } = await supabase
           .from("transaction_labels")
           .select("expense_id, income_id, label_id");
@@ -501,7 +544,7 @@ export default function Home() {
           setTransactions(loadedTransactions);
         }
       } catch (error: unknown) {
-        console.log("Dashboard loading error:", error);
+        console.error("Dashboard loading error:", error);
 
         if (!cancelled) {
           setErrorMessage(getErrorMessage(error));
@@ -526,9 +569,11 @@ export default function Home() {
     setTransactionType(type);
     setDescription("");
     setAmount("");
+
     setCategory(
       type === "expense" ? expenseCategories[0] : incomeCategories[0],
     );
+
     setDate(getTodayDate());
     setSelectedLabelIds([]);
     setIsTransactionOpen(true);
@@ -628,7 +673,6 @@ export default function Home() {
         };
       }
 
-      // Attach selected labels.
       if (selectedLabelIds.length > 0) {
         const relationshipRows = selectedLabelIds.map((labelId) => ({
           user_id: user.id,
@@ -654,12 +698,13 @@ export default function Home() {
       }
 
       setTransactions((previous) => [savedTransaction, ...previous]);
+
       setIsTransactionOpen(false);
       setDescription("");
       setAmount("");
       setSelectedLabelIds([]);
     } catch (error: unknown) {
-      console.log("Unable to save transaction:", error);
+      console.error("Unable to save transaction:", error);
       alert(getErrorMessage(error));
     } finally {
       setIsSaving(false);
@@ -698,7 +743,7 @@ export default function Home() {
         previous.filter((item) => item.id !== transaction.id),
       );
     } catch (error: unknown) {
-      console.log("Unable to delete transaction:", error);
+      console.error("Unable to delete transaction:", error);
       alert(getErrorMessage(error));
     }
   }
@@ -707,7 +752,7 @@ export default function Home() {
 
   async function handleResetAll() {
     const confirmed = window.confirm(
-      "WARNING: This will permanently delete ALL your income and expense records.\n\nYour custom labels will be kept, but your dashboard data and filters will be reset.\n\nAre you sure you want to continue?",
+      "WARNING: This will permanently delete ALL your income and expense records.\n\nYour custom labels will be kept.\n\nAre you sure?",
     );
 
     if (!confirmed) return;
@@ -736,7 +781,6 @@ export default function Home() {
         return;
       }
 
-      // 1. Delete the user's transaction-label relationships first.
       const { error: linkError } = await supabase
         .from("transaction_labels")
         .delete()
@@ -748,7 +792,6 @@ export default function Home() {
         );
       }
 
-      // 2. Delete all expenses visible to this signed-in user under RLS.
       const { error: expenseError } = await supabase
         .from("expenses")
         .delete()
@@ -760,7 +803,6 @@ export default function Home() {
         );
       }
 
-      // 3. Delete all income visible to this signed-in user under RLS.
       const { error: incomeError } = await supabase
         .from("incomes")
         .delete()
@@ -772,13 +814,11 @@ export default function Home() {
         );
       }
 
-      // 4. Reset dashboard state.
       setTransactions([]);
       setSelectedMonth("all");
       setSelectedLabelFilter("all");
       setBudget(MONTHLY_BUDGET);
 
-      // 5. Reset any open transaction form.
       setIsTransactionOpen(false);
       setDescription("");
       setAmount("");
@@ -788,10 +828,11 @@ export default function Home() {
 
       alert("RV SpendWise has been successfully reset!");
     } catch (error: unknown) {
-      console.log("Reset failed:", error);
+      console.error("Reset failed:", error);
 
       const message = getErrorMessage(error);
       setErrorMessage(`Reset failed: ${message}`);
+
       alert(`Unable to reset RV SpendWise:\n${message}`);
     } finally {
       setIsResetting(false);
@@ -857,7 +898,7 @@ export default function Home() {
 
       alert("Label created successfully!");
     } catch (error: unknown) {
-      console.log("Unable to create label:", error);
+      console.error("Unable to create label:", error);
       alert(getErrorMessage(error));
     } finally {
       setIsAddingLabel(false);
@@ -903,7 +944,8 @@ export default function Home() {
         )
         .reduce((sum, transaction) => sum + transaction.amount, 0),
     }))
-    .filter((item) => item.total > 0);
+    .filter((item) => item.total > 0)
+    .sort((a, b) => b.total - a.total);
 
   // ---------------- CHART DATA ----------------
 
@@ -955,11 +997,377 @@ export default function Home() {
 
   return (
     <main className="flex min-h-screen bg-[#0c0d14] text-white">
-      {/* ADD INCOME / EXPENSE MODAL */}
+      {/* SIDEBAR */}
+      <Sidebar
+        mobileOpen={isMobileMenuOpen}
+        onMobileClose={() => setIsMobileMenuOpen(false)}
+      />
 
+      {/* MAIN CONTENT */}
+      <div className="min-w-0 flex-1">
+        {/* HEADER */}
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/10 bg-[#0c0d14]/95 px-4 py-4 backdrop-blur sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            {/* MOBILE MENU BUTTON */}
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
+              aria-expanded={isMobileMenuOpen}
+              aria-controls="mobile-navigation"
+              className="shrink-0 rounded-lg border border-white/10 bg-[#171824] p-2 text-white transition hover:bg-white/10 lg:hidden"
+            >
+              <Menu size={22} />
+            </button>
+
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-bold sm:text-xl">
+                Dashboard
+              </h1>
+              <p className="text-xs text-gray-500">Your financial overview</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleResetAll}
+            disabled={isResetting}
+            className="shrink-0 rounded-lg border border-rose-500/30 px-3 py-2 text-xs text-rose-400 transition hover:bg-rose-500/10 disabled:opacity-50"
+          >
+            {isResetting ? "Resetting..." : "Reset"}
+          </button>
+        </header>
+
+        {/* DASHBOARD BODY */}
+        <div className="space-y-6 p-4 sm:p-6 lg:p-8">
+          {errorMessage && (
+            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-300">
+              {errorMessage}
+            </div>
+          )}
+
+          {/* WELCOME */}
+          <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div>
+              <h2 className="text-2xl font-bold">Welcome to RV SpendWise</h2>
+              <p className="mt-1 text-sm text-gray-400">
+                Manage your income, expenses and savings.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => openTransactionForm("income")}
+                className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold transition hover:bg-emerald-500"
+              >
+                <Plus size={17} />
+                Add Income
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openTransactionForm("expense")}
+                className="flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-3 text-sm font-semibold transition hover:bg-violet-500"
+              >
+                <Plus size={17} />
+                Add Expense
+              </button>
+            </div>
+          </section>
+
+          {/* FILTERS */}
+          <section className="flex flex-col gap-3 sm:flex-row">
+            <select
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              className="w-full rounded-xl border border-white/10 bg-[#171824] p-3 text-sm text-white outline-none focus:border-violet-500 sm:max-w-xs"
+            >
+              <option value="all">All months</option>
+              {monthOptions.map((month) => (
+                <option key={month} value={month}>
+                  {getMonthLabel(month)}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={selectedLabelFilter}
+              onChange={(e) => setSelectedLabelFilter(e.target.value)}
+              className="w-full rounded-xl border border-white/10 bg-[#171824] p-3 text-sm text-white outline-none focus:border-violet-500 sm:max-w-xs"
+            >
+              <option value="all">All labels</option>
+              {labels.map((label) => (
+                <option key={label.id} value={label.id}>
+                  {label.name}
+                </option>
+              ))}
+            </select>
+          </section>
+
+          {/* SUMMARY */}
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <SummaryCard
+              title="Total Income"
+              amount={formatCurrency(totalIncome)}
+              positive
+            />
+
+            <SummaryCard
+              title="Total Expenses"
+              amount={formatCurrency(totalExpenses)}
+              positive={false}
+            />
+
+            <SummaryCard
+              title="Net Savings"
+              amount={formatCurrency(savings)}
+              positive={savings >= 0}
+            />
+
+            <SummaryCard
+              title="Monthly Budget"
+              amount={formatCurrency(budget)}
+              positive
+            />
+          </section>
+
+          {/* BUDGET PROGRESS */}
+          <section className="rounded-2xl border border-white/10 bg-[#171824] p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-semibold">Budget Overview</h3>
+                <p className="mt-1 text-xs text-gray-500">
+                  Expenses compared with your budget
+                </p>
+              </div>
+
+              <span className="text-sm font-semibold text-violet-300">
+                {budgetPercentage.toFixed(1)}%
+              </span>
+            </div>
+
+            <div className="h-3 overflow-hidden rounded-full bg-white/10">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  totalExpenses > budget ? "bg-rose-500" : "bg-violet-500"
+                }`}
+                style={{ width: `${budgetPercentage}%` }}
+              />
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-gray-400">
+              <span>Spent: {formatCurrency(totalExpenses)}</span>
+              <span>
+                Remaining: {formatCurrency(Math.max(budget - totalExpenses, 0))}
+              </span>
+            </div>
+          </section>
+
+          {/* CHART */}
+          <DashboardChart data={chartData} />
+
+          {/* CATEGORY BREAKDOWN */}
+          <section className="rounded-2xl border border-white/10 bg-[#171824] p-5">
+            <h3 className="font-semibold">Expense Categories</h3>
+            <p className="mt-1 text-xs text-gray-500">
+              Category-wise spending for the selected period
+            </p>
+
+            {categoryTotals.length === 0 ? (
+              <p className="py-8 text-center text-sm text-gray-500">
+                No expenses found for this period.
+              </p>
+            ) : (
+              <div className="mt-5 space-y-5">
+                {categoryTotals.map((item) => {
+                  const percentage =
+                    totalExpenses > 0 ? (item.total / totalExpenses) * 100 : 0;
+
+                  return (
+                    <div key={item.name}>
+                      <div className="mb-2 flex items-center justify-between gap-3 text-sm">
+                        <span className="text-gray-300">{item.name}</span>
+                        <span className="font-medium">
+                          {formatCurrency(item.total)}
+                        </span>
+                      </div>
+
+                      <div className="h-2 overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-violet-500"
+                          style={{ width: `${percentage}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* CUSTOM LABELS */}
+          <section className="rounded-2xl border border-white/10 bg-[#171824] p-5">
+            <h3 className="font-semibold">Manage Labels</h3>
+            <p className="mt-1 text-xs text-gray-500">
+              Create labels to organize your transactions.
+            </p>
+
+            <form
+              onSubmit={handleCreateLabel}
+              className="mt-5 flex flex-col gap-3 sm:flex-row"
+            >
+              <input
+                value={newLabelName}
+                onChange={(e) => setNewLabelName(e.target.value)}
+                placeholder="New label name"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0c0d14] p-3 text-sm outline-none focus:border-violet-500"
+              />
+
+              <input
+                type="color"
+                value={newLabelColor}
+                onChange={(e) => setNewLabelColor(e.target.value)}
+                aria-label="Label color"
+                className="h-12 w-full cursor-pointer rounded-xl border border-white/10 bg-[#0c0d14] p-1 sm:w-16"
+              />
+
+              <button
+                type="submit"
+                disabled={isAddingLabel}
+                className="rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold transition hover:bg-violet-500 disabled:opacity-50"
+              >
+                {isAddingLabel ? "Creating..." : "Create Label"}
+              </button>
+            </form>
+
+            <div className="mt-5 flex flex-wrap gap-2">
+              {labels.map((label) => (
+                <span
+                  key={label.id}
+                  className="rounded-full border border-white/10 px-3 py-2 text-xs text-gray-300"
+                >
+                  <span
+                    className="mr-2 inline-block h-2 w-2 rounded-full"
+                    style={{ backgroundColor: label.color }}
+                  />
+                  {label.name}
+                </span>
+              ))}
+            </div>
+          </section>
+
+          {/* RECENT TRANSACTIONS */}
+          <section className="rounded-2xl border border-white/10 bg-[#171824] p-5">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-semibold">Recent Transactions</h3>
+                <p className="mt-1 text-xs text-gray-500">
+                  Your latest income and expenses
+                </p>
+              </div>
+
+              <span className="text-xs text-gray-500">
+                {filteredTransactions.length} transactions
+              </span>
+            </div>
+
+            {filteredTransactions.length === 0 ? (
+              <div className="py-10 text-center">
+                <Wallet size={32} className="mx-auto mb-3 text-gray-600" />
+                <p className="text-sm text-gray-400">No transactions found.</p>
+                <p className="mt-1 text-xs text-gray-500">
+                  Add your first income or expense to get started.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredTransactions.map((transaction) => (
+                  <div
+                    key={`${transaction.type}-${transaction.id}`}
+                    className="flex flex-col gap-3 rounded-xl border border-white/5 bg-[#10111b] p-4 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                          transaction.type === "income"
+                            ? "bg-emerald-500/10 text-emerald-400"
+                            : "bg-rose-500/10 text-rose-400"
+                        }`}
+                      >
+                        {transaction.type === "income" ? (
+                          <ArrowDownRight size={20} />
+                        ) : (
+                          <ArrowUpRight size={20} />
+                        )}
+                      </div>
+
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">
+                          {transaction.name}
+                        </p>
+
+                        <p className="mt-1 text-xs text-gray-500">
+                          {transaction.category} · {transaction.date}
+                        </p>
+
+                        {transaction.labels.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            {transaction.labels.map((label) => (
+                              <span
+                                key={label.id}
+                                className="rounded-full px-2 py-1 text-[10px]"
+                                style={{
+                                  color: label.color,
+                                  backgroundColor: `${label.color}18`,
+                                }}
+                              >
+                                {label.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 sm:justify-end">
+                      <span
+                        className={`text-sm font-bold ${
+                          transaction.type === "income"
+                            ? "text-emerald-400"
+                            : "text-rose-400"
+                        }`}
+                      >
+                        {transaction.type === "income" ? "+" : "-"}
+                        {formatCurrency(transaction.amount)}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTransaction(transaction)}
+                        aria-label={`Delete ${transaction.name}`}
+                        className="rounded-lg p-2 text-gray-500 transition hover:bg-rose-500/10 hover:text-rose-400"
+                      >
+                        <Trash2 size={17} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* FOOTER */}
+          <footer className="border-t border-white/10 py-5 text-center text-xs text-gray-600">
+            RV SpendWise © 2026 · Personal Finance Dashboard
+          </footer>
+        </div>
+      </div>
+
+      {/* ADD INCOME / EXPENSE MODAL */}
       {isTransactionOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4">
-          <div className="my-6 w-full max-w-lg rounded-2xl border border-white/10 bg-[#171824] p-6">
+        <div className="fixed inset-0 z-[110] flex items-center justify-center overflow-y-auto bg-black/70 p-4">
+          <div className="my-6 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-[#171824] p-6">
             <div className="mb-6 flex items-center justify-between">
               <div>
                 <h2 className="text-xl font-bold">
@@ -973,6 +1381,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => setIsTransactionOpen(false)}
+                aria-label="Close transaction form"
                 className="rounded-lg p-2 text-gray-400 hover:bg-white/10"
               >
                 <X size={20} />
@@ -1057,7 +1466,7 @@ export default function Home() {
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-[#0c0d14] p-3 outline-none"
+                  className="w-full rounded-xl border border-white/10 bg-[#0c0d14] p-3 outline-none focus:border-violet-500"
                 >
                   {(transactionType === "expense"
                     ? expenseCategories
@@ -1078,483 +1487,52 @@ export default function Home() {
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                   required
-                  className="w-full rounded-xl border border-white/10 bg-[#0c0d14] p-3 outline-none"
+                  className="w-full rounded-xl border border-white/10 bg-[#0c0d14] p-3 text-white outline-none focus:border-violet-500"
                 />
               </div>
 
-              {/* LABEL SELECTION */}
-
               <div>
-                <label className="mb-3 flex items-center gap-2 text-sm text-gray-400">
-                  <Tag size={16} />
+                <label className="mb-3 block text-sm text-gray-400">
                   Labels
                 </label>
 
-                {labels.length === 0 ? (
-                  <p className="text-xs text-gray-500">
-                    No labels available yet. Create one below.
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {labels.map((label) => {
-                      const selected = selectedLabelIds.includes(label.id);
+                <div className="flex flex-wrap gap-2">
+                  {labels.map((label) => {
+                    const selected = selectedLabelIds.includes(label.id);
 
-                      return (
-                        <button
-                          key={label.id}
-                          type="button"
-                          onClick={() => toggleLabel(label.id)}
-                          className={`rounded-full border px-3 py-2 text-xs transition ${
-                            selected
-                              ? "border-white/40 bg-white/10 text-white"
-                              : "border-white/10 bg-[#0c0d14] text-gray-400"
-                          }`}
-                          style={
-                            selected
-                              ? {
-                                  borderColor: label.color,
-                                  color: label.color,
-                                }
-                              : {}
-                          }
-                        >
-                          {selected ? "✓ " : ""}
-                          {label.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <p className="mt-2 text-xs text-gray-500">
-                  You can select multiple labels.
-                </p>
+                    return (
+                      <button
+                        key={label.id}
+                        type="button"
+                        onClick={() => toggleLabel(label.id)}
+                        className={`rounded-full border px-3 py-1.5 text-xs ${
+                          selected
+                            ? "border-violet-500 bg-violet-500/20 text-white"
+                            : "border-white/10 text-gray-400"
+                        }`}
+                      >
+                        <span
+                          className="mr-2 inline-block h-2 w-2 rounded-full"
+                          style={{ backgroundColor: label.color }}
+                        />
+                        {label.name}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <button
                 type="submit"
                 disabled={isSaving}
-                className={`w-full rounded-xl p-3 font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
-                  transactionType === "expense"
-                    ? "bg-violet-600 hover:bg-violet-700"
-                    : "bg-emerald-600 hover:bg-emerald-700"
-                }`}
+                className="w-full rounded-xl bg-violet-600 py-3 font-semibold transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {isSaving
-                  ? "Saving..."
-                  : `Save ${
-                      transactionType === "expense" ? "Expense" : "Income"
-                    }`}
+                {isSaving ? "Saving..." : "Save Transaction"}
               </button>
             </form>
           </div>
         </div>
       )}
-
-      <Sidebar />
-
-      <div className="min-w-0 flex-1 p-5 sm:p-8">
-        {/* HEADER */}
-
-        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold">Dashboard</h1>
-
-            <p className="mt-1 text-sm text-gray-500">
-              Track your money across every month.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {/* RESET ALL BUTTON */}
-
-            <button
-              type="button"
-              onClick={handleResetAll}
-              disabled={isResetting}
-              className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-sm font-semibold text-rose-400 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <RotateCcw
-                size={17}
-                className={isResetting ? "animate-spin" : ""}
-              />
-
-              {isResetting ? "Resetting..." : "Reset All"}
-            </button>
-
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-violet-600 font-bold">
-              RV
-            </div>
-          </div>
-        </header>
-
-        {/* ERROR */}
-
-        {errorMessage && (
-          <div className="mb-6 break-words rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-300">
-            <p className="font-semibold">Unable to load dashboard:</p>
-
-            <p className="mt-2">{errorMessage}</p>
-
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mt-3 underline"
-            >
-              Try again
-            </button>
-          </div>
-        )}
-
-        {/* MONTH AND LABEL FILTERS */}
-
-        <section className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#171824] p-5">
-          <div>
-            <h2 className="font-semibold">Financial Period</h2>
-
-            <p className="mt-1 text-xs text-gray-500">
-              Filter your transaction history.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <CalendarDays size={18} className="text-violet-400" />
-
-            <select
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-              className="rounded-xl border border-white/10 bg-[#0c0d14] p-3 text-sm outline-none"
-            >
-              <option value="all">All Time</option>
-
-              {monthOptions.map((month) => (
-                <option key={month} value={month}>
-                  {getMonthLabel(month)}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={selectedLabelFilter}
-              onChange={(e) => setSelectedLabelFilter(e.target.value)}
-              className="rounded-xl border border-white/10 bg-[#0c0d14] p-3 text-sm outline-none"
-            >
-              <option value="all">All Labels</option>
-
-              {labels.map((label) => (
-                <option key={label.id} value={label.id}>
-                  {label.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </section>
-
-        {/* SUMMARY */}
-
-        <section className="mb-8 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-700 p-5">
-            <p className="text-sm text-violet-100">Total Balance</p>
-
-            <h2 className="mt-3 text-3xl font-bold">
-              {formatCurrency(savings)}
-            </h2>
-
-            <p className="mt-3 text-xs text-violet-100">
-              Income minus expenses
-            </p>
-          </div>
-
-          <SummaryCard
-            title="Total Income"
-            amount={formatCurrency(totalIncome)}
-            positive
-          />
-
-          <SummaryCard
-            title="Total Expenses"
-            amount={formatCurrency(totalExpenses)}
-            positive={false}
-          />
-
-          <SummaryCard
-            title="Net Savings"
-            amount={formatCurrency(savings)}
-            positive={savings >= 0}
-          />
-        </section>
-
-        {/* CHART AND BUDGET */}
-
-        <section className="mb-8 grid gap-6 xl:grid-cols-3">
-          <div className="xl:col-span-2">
-            <DashboardChart data={chartData} />
-          </div>
-
-          <div className="rounded-2xl border border-white/10 bg-[#171824] p-5">
-            <h3 className="font-semibold">Monthly Budget</h3>
-
-            <p className="mt-8 text-sm text-gray-400">
-              Spending in selected period
-            </p>
-
-            <h2 className="mt-2 text-3xl font-bold">
-              {formatCurrency(totalExpenses)}
-            </h2>
-
-            <p className="mt-2 text-xs text-gray-500">
-              Budget: {formatCurrency(budget)}
-            </p>
-
-            <div className="mt-6 h-3 overflow-hidden rounded-full bg-white/10">
-              <div
-                className="h-full rounded-full bg-violet-500"
-                style={{ width: `${budgetPercentage}%` }}
-              />
-            </div>
-
-            <div className="mt-4 flex justify-between text-xs">
-              <span className="text-gray-400">
-                {Math.round(budgetPercentage)}% used
-              </span>
-
-              <span className="text-emerald-400">
-                {formatCurrency(Math.max(0, budget - totalExpenses))} left
-              </span>
-            </div>
-
-            <label className="mt-6 block text-xs text-gray-400">
-              Set budget (₹)
-            </label>
-
-            <input
-              type="number"
-              min="1"
-              value={budget}
-              onChange={(e) => {
-                const value = Number(e.target.value);
-                if (value > 0) setBudget(value);
-              }}
-              className="mt-2 w-full rounded-xl border border-white/10 bg-[#0c0d14] p-3 text-sm outline-none"
-            />
-          </div>
-        </section>
-
-        {/* TRANSACTIONS AND QUICK ACTIONS */}
-
-        <section className="grid gap-6 xl:grid-cols-2">
-          <div className="rounded-2xl border border-white/10 bg-[#171824] p-5">
-            <div className="mb-5 flex items-center justify-between">
-              <h3 className="font-semibold">Transactions</h3>
-
-              <span className="text-xs text-gray-500">
-                {filteredTransactions.length} records
-              </span>
-            </div>
-
-            <div className="space-y-5">
-              {filteredTransactions.length === 0 ? (
-                <p className="py-6 text-center text-sm text-gray-500">
-                  No transactions found for this period.
-                </p>
-              ) : (
-                filteredTransactions.map((transaction) => (
-                  <div
-                    key={`${transaction.type}-${transaction.id}`}
-                    className="flex items-center justify-between gap-3 border-b border-white/5 pb-4"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">
-                        {transaction.name}
-                      </p>
-
-                      <p className="mt-1 text-xs text-violet-400">
-                        {transaction.category}
-                      </p>
-
-                      <p className="mt-1 text-xs text-gray-500">
-                        {transaction.date}
-                      </p>
-
-                      {transaction.labels.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {transaction.labels.map((label) => (
-                            <span
-                              key={label.id}
-                              className="rounded-full border px-2 py-1 text-[10px]"
-                              style={{
-                                color: label.color,
-                                borderColor: `${label.color}66`,
-                                backgroundColor: `${label.color}15`,
-                              }}
-                            >
-                              #{label.name}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-3">
-                      <p
-                        className={`text-sm font-semibold ${
-                          transaction.type === "income"
-                            ? "text-emerald-400"
-                            : "text-rose-400"
-                        }`}
-                      >
-                        {transaction.type === "income" ? "+" : "-"}
-                        {formatCurrency(transaction.amount)}
-                      </p>
-
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteTransaction(transaction)}
-                        className="rounded-lg p-2 text-gray-500 hover:text-rose-400"
-                        aria-label="Delete transaction"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-
-          {/* QUICK ACTIONS */}
-
-          <div className="rounded-2xl border border-white/10 bg-[#171824] p-5">
-            <h3 className="font-semibold">Quick Actions</h3>
-
-            <p className="mt-2 text-sm text-gray-500">
-              Manage your income and expenses.
-            </p>
-
-            <div className="mt-6 grid grid-cols-2 gap-4">
-              <button
-                type="button"
-                onClick={() => openTransactionForm("expense")}
-                className="rounded-xl bg-violet-600 p-5 text-left hover:bg-violet-700"
-              >
-                <Plus size={22} />
-                <p className="mt-4 text-sm font-semibold">Add Expense</p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => openTransactionForm("income")}
-                className="rounded-xl bg-emerald-600 p-5 text-left hover:bg-emerald-700"
-              >
-                <Plus size={22} />
-                <p className="mt-4 text-sm font-semibold">Add Income</p>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* LABEL MANAGEMENT */}
-
-        <section className="mt-8 rounded-2xl border border-white/10 bg-[#171824] p-5">
-          <div className="mb-5 flex items-center gap-2">
-            <Tag size={19} className="text-violet-400" />
-            <h3 className="font-semibold">Manage Labels</h3>
-          </div>
-
-          <p className="mb-5 text-sm text-gray-500">
-            Use predefined labels or create your own labels to organize
-            transactions.
-          </p>
-
-          <div className="mb-6 flex flex-wrap gap-2">
-            {labels.map((label) => (
-              <span
-                key={label.id}
-                className="rounded-full border px-3 py-2 text-xs"
-                style={{
-                  color: label.color,
-                  borderColor: `${label.color}66`,
-                  backgroundColor: `${label.color}15`,
-                }}
-              >
-                #{label.name}
-              </span>
-            ))}
-          </div>
-
-          <form
-            onSubmit={handleCreateLabel}
-            className="grid gap-3 sm:grid-cols-[1fr_auto_auto]"
-          >
-            <input
-              value={newLabelName}
-              onChange={(e) => setNewLabelName(e.target.value)}
-              placeholder="Create a custom label..."
-              className="min-w-0 rounded-xl border border-white/10 bg-[#0c0d14] p-3 text-sm outline-none focus:border-violet-500"
-            />
-
-            <input
-              type="color"
-              value={newLabelColor}
-              onChange={(e) => setNewLabelColor(e.target.value)}
-              aria-label="Choose label color"
-              className="h-11 w-full cursor-pointer rounded-xl border border-white/10 bg-[#0c0d14] p-1 sm:w-14"
-            />
-
-            <button
-              type="submit"
-              disabled={isAddingLabel}
-              className="flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold hover:bg-violet-700 disabled:opacity-50"
-            >
-              <Plus size={17} />
-              {isAddingLabel ? "Adding..." : "Create Label"}
-            </button>
-          </form>
-        </section>
-
-        {/* CATEGORY BREAKDOWN */}
-
-        <section className="mt-8 rounded-2xl border border-white/10 bg-[#171824] p-5">
-          <h3 className="mb-5 font-semibold">Expense Category Breakdown</h3>
-
-          {categoryTotals.length === 0 ? (
-            <p className="text-sm text-gray-500">
-              Add expenses to see category statistics.
-            </p>
-          ) : (
-            <div className="space-y-5">
-              {categoryTotals.map((item) => (
-                <div key={item.name}>
-                  <div className="mb-2 flex justify-between text-sm">
-                    <span>{item.name}</span>
-
-                    <span className="text-gray-400">
-                      {formatCurrency(item.total)}
-                    </span>
-                  </div>
-
-                  <div className="h-2 overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className="h-full rounded-full bg-violet-500"
-                      style={{
-                        width: `${
-                          totalExpenses > 0
-                            ? (item.total / totalExpenses) * 100
-                            : 0
-                        }%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <footer className="mt-10 border-t border-white/10 pt-5 text-center text-xs text-gray-600">
-          © 2026 RV SpendWise. Manage your money smarter.
-        </footer>
-      </div>
     </main>
   );
 }
