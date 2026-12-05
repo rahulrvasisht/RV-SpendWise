@@ -1,13 +1,10 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Wallet, Mail, Lock, Eye, EyeOff, Loader2 } from "lucide-react";
 
 export default function LoginPage() {
-  const router = useRouter();
-
   const [isSignup, setIsSignup] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -23,13 +20,8 @@ export default function LoginPage() {
     setLoading(true);
     setMessage("");
 
-    console.log("RV SpendWise: Authentication form submitted");
-
     try {
       const supabase = createClient();
-
-      console.log("RV SpendWise: Supabase client initialized");
-
       const cleanEmail = email.trim().toLowerCase();
 
       if (!cleanEmail || !password) {
@@ -37,16 +29,12 @@ export default function LoginPage() {
       }
 
       if (isSignup) {
-        console.log("RV SpendWise: Creating account");
-
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
           password,
         });
 
         if (error) throw error;
-
-        console.log("RV SpendWise: Signup response received");
 
         if (!data.session) {
           setMessage(
@@ -57,11 +45,7 @@ export default function LoginPage() {
           setPassword("");
           return;
         }
-
-        console.log("RV SpendWise: Signup session created");
       } else {
-        console.log("RV SpendWise: Signing in");
-
         const { data, error } = await supabase.auth.signInWithPassword({
           email: cleanEmail,
           password,
@@ -71,16 +55,29 @@ export default function LoginPage() {
 
         if (!data.session || !data.user) {
           throw new Error(
-            "Login completed but no authentication session was returned.",
+            "Login completed, but Supabase did not return an authentication session.",
           );
         }
 
-        console.log("RV SpendWise: Login successful");
+        // Verify that the session is available in the browser.
+        const {
+          data: { session },
+          error: sessionError,
+        } = await supabase.auth.getSession();
+
+        if (sessionError) throw sessionError;
+
+        if (!session) {
+          throw new Error(
+            "Your login session could not be saved. Please try again.",
+          );
+        }
       }
 
       setMessage("Login successful! Opening your dashboard...");
 
-      window.location.assign("/");
+      // Full navigation after session verification.
+      window.location.replace("/");
     } catch (error: unknown) {
       console.error("RV SpendWise authentication error:", error);
 
@@ -106,8 +103,6 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#09090f] px-4 py-8 text-white">
       <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#13131d] p-8 shadow-2xl">
-        {/* Logo and Heading */}
-
         <div className="mb-8 text-center">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-600 text-xl font-bold shadow-lg shadow-violet-600/20">
             RV
@@ -122,11 +117,7 @@ export default function LoginPage() {
           </p>
         </div>
 
-        {/* Authentication Form */}
-
         <form onSubmit={handleAuth} className="space-y-5">
-          {/* Email */}
-
           <div>
             <label htmlFor="email" className="mb-2 block text-sm text-gray-300">
               Email address
@@ -149,8 +140,6 @@ export default function LoginPage() {
               />
             </div>
           </div>
-
-          {/* Password */}
 
           <div>
             <label
@@ -188,19 +177,15 @@ export default function LoginPage() {
             </div>
           </div>
 
-          {/* Status Message */}
-
           {message && (
             <div
               role="status"
               aria-live="polite"
-              className="rounded-lg border border-violet-500/20 bg-violet-500/10 p-3 text-sm text-violet-300 break-words"
+              className="break-words rounded-lg border border-violet-500/20 bg-violet-500/10 p-3 text-sm text-violet-300"
             >
               {message}
             </div>
           )}
-
-          {/* Submit Button */}
 
           <button
             type="submit"
@@ -215,14 +200,11 @@ export default function LoginPage() {
             ) : (
               <>
                 <Wallet size={19} />
-
                 {isSignup ? "Create Account" : "Sign In"}
               </>
             )}
           </button>
         </form>
-
-        {/* Switch Login / Signup */}
 
         <p className="mt-6 text-center text-sm text-gray-400">
           {isSignup ? "Already have an account?" : "New to RV SpendWise?"}
@@ -236,8 +218,6 @@ export default function LoginPage() {
             {isSignup ? "Sign In" : "Create Account"}
           </button>
         </p>
-
-        {/* Footer */}
 
         <p className="mt-8 text-center text-xs text-gray-600">
           RV SpendWise · Manage your money smarter
