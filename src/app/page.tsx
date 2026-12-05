@@ -87,8 +87,6 @@ const defaultLabels = [
   { name: "Investment", color: "#14b8a6" },
 ];
 
-const MONTHLY_BUDGET = 40000;
-
 // ---------------- HELPERS ----------------
 
 function formatCurrency(amount: number) {
@@ -405,8 +403,10 @@ export default function Home() {
   const [selectedMonth, setSelectedMonth] = useState("all");
   const [selectedLabelFilter, setSelectedLabelFilter] = useState("all");
 
-  // Budget
-  const [budget, setBudget] = useState(MONTHLY_BUDGET);
+  // User-defined monthly budget (stored in Supabase per user)
+  const [budget, setBudget] = useState<number | null>(null);
+  const [budgetInput, setBudgetInput] = useState("");
+  const [isSavingBudget, setIsSavingBudget] = useState(false);
 
   // Reset
   const [isResetting, setIsResetting] = useState(false);
@@ -438,6 +438,26 @@ export default function Home() {
         if (!user) {
           router.replace("/login");
           return;
+        }
+
+        // Load this user's monthly budget. A missing row means they have not
+        // configured a budget yet; no default amount is imposed.
+        const { data: budgetData, error: budgetError } = await supabase
+          .from("user_budgets")
+          .select("monthly_budget")
+          .eq("user_id", user.id)
+          .maybeSingle();
+
+        if (budgetError) {
+          throw new Error(
+            `Loading monthly budget failed: ${getErrorMessage(budgetError)}`,
+          );
+        }
+
+        if (!cancelled && budgetData) {
+          const savedBudget = Number(budgetData.monthly_budget);
+          setBudget(savedBudget);
+          setBudgetInput(String(savedBudget));
         }
 
         const { error: seedError } = await supabase.from("labels").upsert(
@@ -562,6 +582,60 @@ export default function Home() {
       cancelled = true;
     };
   }, [router]);
+
+  // ---------------- SAVE MONTHLY BUDGET ----------------
+
+  async function handleSaveBudget(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    const numericBudget = Number(budgetInput);
+
+    if (!Number.isFinite(numericBudget) || numericBudget <= 0) {
+      alert("Please enter a monthly budget greater than ₹0.");
+      return;
+    }
+
+    setIsSavingBudget(true);
+    setErrorMessage("");
+
+    try {
+      const supabase = createClient();
+
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError) throw authError;
+
+      if (!user) {
+        router.replace("/login");
+        return;
+      }
+
+      const { error } = await supabase.from("user_budgets").upsert(
+        {
+          user_id: user.id,
+          monthly_budget: numericBudget,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id" },
+      );
+
+      if (error) throw error;
+
+      setBudget(numericBudget);
+      setBudgetInput(String(numericBudget));
+      alert("Your monthly budget has been saved.");
+    } catch (error: unknown) {
+      console.error("Unable to save monthly budget:", error);
+      const message = getErrorMessage(error);
+      setErrorMessage(`Could not save monthly budget: ${message}`);
+      alert(`Unable to save monthly budget: ${message}`);
+    } finally {
+      setIsSavingBudget(false);
+    }
+  }
 
   // ---------------- OPEN TRANSACTION FORM ----------------
 
@@ -817,8 +891,6 @@ export default function Home() {
       setTransactions([]);
       setSelectedMonth("all");
       setSelectedLabelFilter("all");
-      setBudget(MONTHLY_BUDGET);
-
       setIsTransactionOpen(false);
       setDescription("");
       setAmount("");
@@ -977,8 +1049,23 @@ export default function Home() {
     new Set(transactions.map((item) => getMonthKey(item.date))),
   ).sort((a, b) => b.localeCompare(a));
 
+  // Budget tracking always reflects the current calendar month, even when
+  // the transaction list is filtered to another month or to all months.
+  const currentMonthKey = getMonthKey(getTodayDate());
+  const currentMonthExpenses = transactions
+    .filter(
+      (item) =>
+        item.type === "expense" && getMonthKey(item.date) === currentMonthKey,
+    )
+    .reduce((sum, item) => sum + item.amount, 0);
+
   const budgetPercentage =
-    budget > 0 ? Math.min((totalExpenses / budget) * 100, 100) : 0;
+    budget !== null && budget > 0
+      ? Math.min((currentMonthExpenses / budget) * 100, 100)
+      : 0;
+
+  const budgetRemaining =
+    budget !== null ? budget - currentMonthExpenses : null;
 
   // ---------------- LOADING ----------------
 
@@ -1127,41 +1214,114 @@ export default function Home() {
 
             <SummaryCard
               title="Monthly Budget"
-              amount={formatCurrency(budget)}
+              amount={budget === null ? "Not set" : formatCurrency(budget)}
               positive
             />
           </section>
 
-          {/* BUDGET PROGRESS */}
+          {/* USER-DEFINED MONTHLY BUDGET */}
           <section className="rounded-2xl border border-white/10 bg-[#171824] p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
               <div>
-                <h3 className="font-semibold">Budget Overview</h3>
+                <h3 className="font-semibold">Monthly Budget</h3>
                 <p className="mt-1 text-xs text-gray-500">
-                  Expenses compared with your budget
+                  Set or update the amount you want to spend this month.
                 </p>
               </div>
-
-              <span className="text-sm font-semibold text-violet-300">
-                {budgetPercentage.toFixed(1)}%
+              <span className="rounded-full border border-violet-500/30 bg-violet-500/10 px-3 py-1 text-xs text-violet-300">
+                {getMonthLabel(currentMonthKey)}
               </span>
             </div>
 
-            <div className="h-3 overflow-hidden rounded-full bg-white/10">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  totalExpenses > budget ? "bg-rose-500" : "bg-violet-500"
-                }`}
-                style={{ width: `${budgetPercentage}%` }}
-              />
-            </div>
+            <form
+              onSubmit={handleSaveBudget}
+              className="flex flex-col gap-3 sm:flex-row"
+            >
+              <div className="relative min-w-0 flex-1">
+                <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400">
+                  ₹
+                </span>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={budgetInput}
+                  onChange={(e) => setBudgetInput(e.target.value)}
+                  placeholder="Enter your monthly budget"
+                  aria-label="Monthly budget amount in rupees"
+                  required
+                  className="w-full rounded-xl border border-white/10 bg-[#0c0d14] py-3 pl-9 pr-4 text-sm text-white outline-none transition focus:border-violet-500"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isSavingBudget || !budgetInput.trim()}
+                className="rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isSavingBudget
+                  ? "Saving..."
+                  : budget === null
+                    ? "Set Budget"
+                    : "Update Budget"}
+              </button>
+            </form>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-gray-400">
-              <span>Spent: {formatCurrency(totalExpenses)}</span>
-              <span>
-                Remaining: {formatCurrency(Math.max(budget - totalExpenses, 0))}
-              </span>
-            </div>
+            {budget === null ? (
+              <div className="mt-5 rounded-xl border border-dashed border-white/10 p-5 text-center">
+                <p className="text-sm font-medium text-gray-300">
+                  You have not set a monthly budget yet.
+                </p>
+                <p className="mt-1 text-xs text-gray-500">
+                  Enter an amount above to start tracking your monthly spending.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="mb-3 mt-6 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs text-gray-500">Spent this month</p>
+                    <p className="mt-1 text-lg font-bold">
+                      {formatCurrency(currentMonthExpenses)}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-xs text-gray-500">Monthly limit</p>
+                    <p className="mt-1 text-lg font-bold">
+                      {formatCurrency(budget)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="h-3 overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      currentMonthExpenses > budget
+                        ? "bg-rose-500"
+                        : "bg-violet-500"
+                    }`}
+                    style={{ width: `${budgetPercentage}%` }}
+                  />
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-gray-400">
+                    {budgetPercentage.toFixed(1)}% used
+                  </span>
+                  <span
+                    className={
+                      budgetRemaining !== null && budgetRemaining < 0
+                        ? "font-semibold text-rose-400"
+                        : "text-gray-400"
+                    }
+                  >
+                    {budgetRemaining !== null && budgetRemaining < 0
+                      ? `Over budget by ${formatCurrency(Math.abs(budgetRemaining))}`
+                      : `Remaining: ${formatCurrency(budgetRemaining ?? 0)}`}
+                  </span>
+                </div>
+              </>
+            )}
           </section>
 
           {/* CHART */}
