@@ -18,7 +18,6 @@ import {
   X,
   Menu,
   Trash2,
-  RotateCcw,
 } from "lucide-react";
 
 import {
@@ -100,6 +99,8 @@ function getMonthKey(date: string) {
 }
 
 function getMonthLabel(month: string) {
+  if (!month) return "Current month";
+
   const [year, monthNumber] = month.split("-").map(Number);
 
   return new Date(year, monthNumber - 1).toLocaleDateString("en-IN", {
@@ -214,12 +215,10 @@ function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
 
   return (
     <>
-      {/* Desktop sidebar */}
       <aside className="hidden min-h-screen w-64 shrink-0 flex-col border-r border-white/10 bg-[#10111b] p-6 lg:flex">
         <SidebarContent />
       </aside>
 
-      {/* Mobile sidebar overlay */}
       {mobileOpen && (
         <div className="fixed inset-0 z-[100] lg:hidden">
           <button
@@ -403,10 +402,13 @@ export default function Home() {
   const [selectedMonth, setSelectedMonth] = useState("all");
   const [selectedLabelFilter, setSelectedLabelFilter] = useState("all");
 
-  // User-defined monthly budget (stored in Supabase per user)
+  // User-defined monthly budget
   const [budget, setBudget] = useState<number | null>(null);
   const [budgetInput, setBudgetInput] = useState("");
   const [isSavingBudget, setIsSavingBudget] = useState(false);
+
+  // Current month is initialized on the client
+  const [currentMonthKey, setCurrentMonthKey] = useState("");
 
   // Reset
   const [isResetting, setIsResetting] = useState(false);
@@ -414,8 +416,13 @@ export default function Home() {
   // Mobile navigation
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
+  // ---------------- CLIENT DATE INITIALIZATION ----------------
+
   useEffect(() => {
-    setDate(getTodayDate());
+    const today = getTodayDate();
+
+    setDate(today);
+    setCurrentMonthKey(getMonthKey(today));
   }, []);
 
   // ---------------- LOAD DATA ----------------
@@ -440,8 +447,7 @@ export default function Home() {
           return;
         }
 
-        // Load this user's monthly budget. A missing row means they have not
-        // configured a budget yet; no default amount is imposed.
+        // Load this user's saved monthly budget
         const { data: budgetData, error: budgetError } = await supabase
           .from("user_budgets")
           .select("monthly_budget")
@@ -454,12 +460,24 @@ export default function Home() {
           );
         }
 
-        if (!cancelled && budgetData) {
-          const savedBudget = Number(budgetData.monthly_budget);
-          setBudget(savedBudget);
-          setBudgetInput(String(savedBudget));
+        if (!cancelled) {
+          if (budgetData) {
+            const savedBudget = Number(budgetData.monthly_budget);
+
+            if (Number.isFinite(savedBudget) && savedBudget > 0) {
+              setBudget(savedBudget);
+              setBudgetInput(String(savedBudget));
+            } else {
+              setBudget(null);
+              setBudgetInput("");
+            }
+          } else {
+            setBudget(null);
+            setBudgetInput("");
+          }
         }
 
+        // Create default labels if they do not exist
         const { error: seedError } = await supabase.from("labels").upsert(
           defaultLabels.map((label) => ({
             user_id: user.id,
@@ -588,9 +606,13 @@ export default function Home() {
   async function handleSaveBudget(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
-    const numericBudget = Number(budgetInput);
+    const numericBudget = Number(budgetInput.trim());
 
-    if (!Number.isFinite(numericBudget) || numericBudget <= 0) {
+    if (
+      !budgetInput.trim() ||
+      !Number.isFinite(numericBudget) ||
+      numericBudget <= 0
+    ) {
       alert("Please enter a monthly budget greater than ₹0.");
       return;
     }
@@ -626,11 +648,15 @@ export default function Home() {
 
       setBudget(numericBudget);
       setBudgetInput(String(numericBudget));
+
       alert("Your monthly budget has been saved.");
     } catch (error: unknown) {
       console.error("Unable to save monthly budget:", error);
+
       const message = getErrorMessage(error);
+
       setErrorMessage(`Could not save monthly budget: ${message}`);
+
       alert(`Unable to save monthly budget: ${message}`);
     } finally {
       setIsSavingBudget(false);
@@ -903,6 +929,7 @@ export default function Home() {
       console.error("Reset failed:", error);
 
       const message = getErrorMessage(error);
+
       setErrorMessage(`Reset failed: ${message}`);
 
       alert(`Unable to reset RV SpendWise:\n${message}`);
@@ -1049,13 +1076,14 @@ export default function Home() {
     new Set(transactions.map((item) => getMonthKey(item.date))),
   ).sort((a, b) => b.localeCompare(a));
 
-  // Budget tracking always reflects the current calendar month, even when
-  // the transaction list is filtered to another month or to all months.
-  const currentMonthKey = getMonthKey(getTodayDate());
+  // ---------------- BUDGET TRACKING ----------------
+
   const currentMonthExpenses = transactions
     .filter(
       (item) =>
-        item.type === "expense" && getMonthKey(item.date) === currentMonthKey,
+        item.type === "expense" &&
+        currentMonthKey !== "" &&
+        getMonthKey(item.date) === currentMonthKey,
     )
     .reduce((sum, item) => sum + item.amount, 0);
 
@@ -1084,18 +1112,15 @@ export default function Home() {
 
   return (
     <main className="flex min-h-screen bg-[#0c0d14] text-white">
-      {/* SIDEBAR */}
       <Sidebar
         mobileOpen={isMobileMenuOpen}
         onMobileClose={() => setIsMobileMenuOpen(false)}
       />
 
-      {/* MAIN CONTENT */}
       <div className="min-w-0 flex-1">
         {/* HEADER */}
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/10 bg-[#0c0d14]/95 px-4 py-4 backdrop-blur sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
-            {/* MOBILE MENU BUTTON */}
             <button
               type="button"
               onClick={() => setIsMobileMenuOpen(true)}
@@ -1228,6 +1253,7 @@ export default function Home() {
                   Set or update the amount you want to spend this month.
                 </p>
               </div>
+
               <span className="rounded-full border border-violet-500/30 bg-violet-500/10 px-3 py-1 text-xs text-violet-300">
                 {getMonthLabel(currentMonthKey)}
               </span>
@@ -1241,6 +1267,7 @@ export default function Home() {
                 <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400">
                   ₹
                 </span>
+
                 <input
                   type="number"
                   min="0.01"
@@ -1254,6 +1281,7 @@ export default function Home() {
                   className="w-full rounded-xl border border-white/10 bg-[#0c0d14] py-3 pl-9 pr-4 text-sm text-white outline-none transition focus:border-violet-500"
                 />
               </div>
+
               <button
                 type="submit"
                 disabled={isSavingBudget || !budgetInput.trim()}
@@ -1285,6 +1313,7 @@ export default function Home() {
                       {formatCurrency(currentMonthExpenses)}
                     </p>
                   </div>
+
                   <div className="text-right">
                     <p className="text-xs text-gray-500">Monthly limit</p>
                     <p className="mt-1 text-lg font-bold">
@@ -1308,6 +1337,7 @@ export default function Home() {
                   <span className="text-gray-400">
                     {budgetPercentage.toFixed(1)}% used
                   </span>
+
                   <span
                     className={
                       budgetRemaining !== null && budgetRemaining < 0
@@ -1330,6 +1360,7 @@ export default function Home() {
           {/* CATEGORY BREAKDOWN */}
           <section className="rounded-2xl border border-white/10 bg-[#171824] p-5">
             <h3 className="font-semibold">Expense Categories</h3>
+
             <p className="mt-1 text-xs text-gray-500">
               Category-wise spending for the selected period
             </p>
@@ -1369,6 +1400,7 @@ export default function Home() {
           {/* CUSTOM LABELS */}
           <section className="rounded-2xl border border-white/10 bg-[#171824] p-5">
             <h3 className="font-semibold">Manage Labels</h3>
+
             <p className="mt-1 text-xs text-gray-500">
               Create labels to organize your transactions.
             </p>
