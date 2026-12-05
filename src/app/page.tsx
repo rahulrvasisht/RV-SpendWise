@@ -440,11 +440,15 @@ export default function Home() {
           error: authError,
         } = await supabase.auth.getUser();
 
-        if (authError) throw authError;
-
-        if (!user) {
+        // Redirect visitors who do not have an active session.
+        if (!user || authError?.name === "AuthSessionMissingError") {
           router.replace("/login");
           return;
+        }
+
+        // Show other genuine authentication errors.
+        if (authError) {
+          throw authError;
         }
 
         // Load this user's saved monthly budget
